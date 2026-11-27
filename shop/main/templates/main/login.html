@@ -1,0 +1,50 @@
+{% extends 'main/layout.html' %}
+{% block title %}Вхід{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <div class="card shadow-sm">
+            <div class="card-body p-4">
+                <h1 class="h3 mb-3">Вхід</h1>
+                {% for message in messages %}
+                    <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %}">
+                        {{ message }}
+                    </div>
+                {% endfor %}
+                <form method="post">
+                    {% csrf_token %}
+                    <div class="mb-3">
+                        <label class="form-label" for="username">Логін</label>
+                        <input class="form-control" id="username" name="username" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="password">Пароль</label>
+                        <input class="form-control" id="password" name="password" type="password" required>
+                    </div>
+                    <button class="btn btn-primary" type="submit">Увійти</button>
+                    <a class="btn btn-link" href="{% url 'register' %}">Створити акаунт</a>
+                </form>
+                <hr>
+                <h2 class="h5 mt-3">Вхід через JWT</h2>
+                <form id="jwt-login-form">
+                    {% csrf_token %}
+                    <div class="mb-3">
+                        <label class="form-label" for="jwt-username">Логін</label>
+                        <input class="form-control" id="jwt-username" name="username" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="jwt-password">Пароль</label>
+                        <input class="form-control" id="jwt-password" name="password" type="password" required>
+                    </div>
+                    <button class="btn btn-dark" type="submit">Отримати JWT-токени</button>
+                </form>
+                <div id="jwt-status" class="alert d-none mt-3" role="alert"></div>
+                <button id="jwt-me-button" class="btn btn-outline-secondary d-none" type="button">
+                    Перевірити поточного користувача
+                </button>
+                <pre id="jwt-me-result" class="d-none mt-3"></pre>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

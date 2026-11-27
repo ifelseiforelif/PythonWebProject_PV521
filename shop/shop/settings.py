@@ -54,6 +54,7 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'main.middlewares.log.LogMiddleware'
 ]
 
 ROOT_URLCONF = 'shop.urls'
@@ -79,22 +80,28 @@ WSGI_APPLICATION = 'shop.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        #'ENGINE': 'django.db.backends.sqlite3',
-        #'NAME': BASE_DIR / 'db.sqlite3',
-        'ENGINE': 'django.db.backends.mysql',
-        'NAME': os.getenv('DB_NAME'), # назва БД
-        'USER': os.getenv('DB_USER'), # користувач
-        'PASSWORD': os.getenv('DB_PASS'), # пароль
-        'HOST': os.getenv('DB_HOST'), # або IP
-        'PORT': os.getenv('DB_PORT'),
-        # Використовуємо кодування з підтримкою кирилиці для MySQL-з'єднання.
-        'OPTIONS': {
-            'charset': 'utf8mb4',
-        },
+if os.getenv('DB_USE_SQLITE') == '1':
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
     }
-}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.mysql',
+            'NAME': os.getenv('DB_NAME'), # назва БД
+            'USER': os.getenv('DB_USER'), # користувач
+            'PASSWORD': os.getenv('DB_PASS'), # пароль
+            'HOST': os.getenv('DB_HOST'), # або IP
+            'PORT': os.getenv('DB_PORT'),
+            # Використовуємо кодування з підтримкою кирилиці для MySQL-з'єднання.
+            'OPTIONS': {
+                'charset': 'utf8mb4',
+            },
+        }
+    }
 
 
 # Password validation

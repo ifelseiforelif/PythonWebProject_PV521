@@ -1,0 +1,38 @@
+{% extends 'main/layout.html' %}
+{% block title %}Реєстрація{% endblock %}
+{% block content %}
+<div class="row justify-content-center">
+    <div class="col-md-6">
+        <div class="card shadow-sm">
+            <div class="card-body p-4">
+                <h1 class="h3 mb-3">Реєстрація</h1>
+                {% for message in messages %}
+                    <div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags }}{% endif %}">
+                        {{ message }}
+                    </div>
+                {% endfor %}
+                <form method="post">
+                    {% csrf_token %}
+                    <div class="mb-3">
+                        <label class="form-label" for="username">Логін</label>
+                        <input class="form-control" id="username" name="username" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="email">Email</label>
+                        <input class="form-control" id="email" name="email" type="email">
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="password">Пароль</label>
+                        <input class="form-control" id="password" name="password" type="password" minlength="8" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="password_confirm">Повторіть пароль</label>
+                        <input class="form-control" id="password_confirm" name="password_confirm" type="password" minlength="8" required>
+                    </div>
+                    <button class="btn btn-primary" type="submit">Зареєструватися</button>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}

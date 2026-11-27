@@ -1,12 +1,22 @@
 import datetime as dt
+import json
 
 from django.http import HttpRequest, HttpResponse, JsonResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.contrib import messages
+from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth.decorators import login_required, user_passes_test
+from django.contrib.auth.models import User
+from django.views.decorators.csrf import csrf_exempt
+from django.views.decorators.http import require_POST
+
+import jwt
+
 from .cards import cards
 
 from .forms import QuestionnaireForm
 from .models import Card, Tag, QuestionnaireResponse
+from .jwt_auth import create_tokens, decode_token, jwt_required
 
 
 # Create your views here.
@@ -15,7 +25,13 @@ from .models import Card, Tag, QuestionnaireResponse
 #http://127.0.0.1:8000
 def home(request: HttpRequest) -> HttpResponse:
     #return HttpResponse("Hello World")
-    return render(request, 'main/index.html', {'cards':cards})
+    login = request.COOKIES.get('login')
+    response = render(request, 'main/index.html', {'cards':cards, 'user':login})
+    if login is None:
+        response.set_cookie('login','admin', httponly=True, max_age=30)
+    else:
+        print(login)
+    return response
 
 
 # параметри url/id   url/title   rozetka.ua/tv
@@ -23,7 +39,6 @@ def home(request: HttpRequest) -> HttpResponse:
 #
 
 def get_card(request: HttpRequest, id: int) -> HttpResponse:
-
     if request.GET.get('title'):
         title = request.GET.get('title')
     if id>0 and id<=len(cards):
@@ -55,6 +70,12 @@ def about(request: HttpRequest) -> HttpResponse:
                    'data':[1,2,105,102,7,10,100]}  )
 
 
+@login_required(login_url='login')
+@user_passes_test(lambda user: user.is_staff, login_url='login')
+def jwt_presentation(request: HttpRequest) -> HttpResponse:
+    return render(request, 'main/jwt_presentation.html')
+
+
 def questions(request: HttpRequest) -> HttpResponse:
     form = QuestionnaireForm(request.POST if request.method == 'POST' else None)
     if request.method == 'POST' and form.is_valid():
@@ -65,6 +86,8 @@ def questions(request: HttpRequest) -> HttpResponse:
     return render(request, 'main/questions.html', {'form': form})
 
 
+@login_required(login_url='login')
+@user_passes_test(lambda user: user.is_staff, login_url='login')
 def create_card(request: HttpRequest) -> JsonResponse:
     if request.method == 'POST':
         title = request.POST.get('title')
@@ -74,6 +97,7 @@ def create_card(request: HttpRequest) -> JsonResponse:
         #TODO:перевірити чи дійсно це малюнок за ext і розмір
         # print(image.name, image.size)
         # print(title,description,image)
+
         card = Card(
             title=title,
             description=description,
@@ -88,6 +112,8 @@ def create_card(request: HttpRequest) -> JsonResponse:
 #Роботу з моделлю винести в окремий сервіс
 
 
+@login_required(login_url='login')
+@user_passes_test(lambda user: user.is_staff, login_url='login')
 def test_create(_request: HttpRequest) -> HttpResponse:
     card = Card(
         title='test card',
@@ -102,3 +128,145 @@ def test_create(_request: HttpRequest) -> HttpResponse:
     card.tags.add(tag)
 
     return HttpResponse("ok")
+
+
+def register(request: HttpRequest) -> HttpResponse:
+    if request.user.is_authenticated:
+        return redirect('home')
+
+    if request.method == 'POST':
+        username = request.POST.get('username', '').strip()
+        email = request.POST.get('email', '').strip()
+        password = request.POST.get('password', '')
+        password_confirm = request.POST.get('password_confirm', '')
+
+        if not username or not password:
+            messages.error(request, 'Заповніть логін та пароль.')
+        elif password != password_confirm:
+            messages.error(request, 'Паролі не співпадають.')
+        elif len(password) < 8:
+            messages.error(request, 'Пароль має містити щонайменше 8 символів.')
+        elif User.objects.filter(username=username).exists():
+            messages.error(request, 'Користувач із таким логіном вже існує.')
+        else:
+            user = User.objects.create_user(
+                username=username,
+                email=email,
+                password=password,
+            )
+            login(request, user)
+            messages.success(request, 'Реєстрація успішна.')
+            return redirect('home')
+
+    return render(request, 'main/register.html')
+
+
+def login_view(request: HttpRequest) -> HttpResponse:
+    if request.user.is_authenticated:
+        return redirect('home')
+
+    if request.method == 'POST':
+        username = request.POST.get('username', '').strip()
+        password = request.POST.get('password', '')
+        user = authenticate(request, username=username, password=password)
+        if user is not None:
+            login(request, user)
+            messages.success(request, f'Вітаємо, {user.username}!')
+            return redirect(request.GET.get('next') or 'home')
+        messages.error(request, 'Неправильний логін або пароль.')
+
+    return render(request, 'main/login.html')
+
+
+@require_POST
+def logout_view(request: HttpRequest) -> HttpResponse:
+    logout(request)
+    return redirect('home')
+
+
+def _json_body(request):
+    try:
+        return json.loads(request.body or b'{}')
+    except json.JSONDecodeError:
+        return None
+
+
+@csrf_exempt
+@require_POST
+def api_register(request: HttpRequest) -> JsonResponse:
+    data = _json_body(request)
+    if not isinstance(data, dict):
+        return JsonResponse({"detail": "Очікується JSON"}, status=400)
+
+    username = str(data.get('username', '')).strip()
+    email = str(data.get('email', '')).strip()
+    password = str(data.get('password', ''))
+
+    if not username or not password:
+        return JsonResponse({"detail": "Логін і пароль обов'язкові"}, status=400)
+    if len(password) < 8:
+        return JsonResponse({"detail": "Пароль має містити щонайменше 8 символів"}, status=400)
+    if User.objects.filter(username=username).exists():
+        return JsonResponse({"detail": "Користувач уже існує"}, status=409)
+
+    user = User.objects.create_user(username=username, email=email, password=password)
+    return JsonResponse({"detail": "Користувача створено", "id": user.id}, status=201)
+
+
+@csrf_exempt
+@require_POST
+def api_login(request: HttpRequest) -> JsonResponse:
+    data = _json_body(request)
+    if not isinstance(data, dict):
+        return JsonResponse({"detail": "Очікується JSON"}, status=400)
+
+    user = authenticate(
+        request,
+        username=str(data.get('username', '')).strip(),
+        password=str(data.get('password', '')),
+    )
+    if user is None:
+        return JsonResponse({"detail": "Неправильний логін або пароль"}, status=401)
+
+    return JsonResponse(create_tokens(user))
+
+
+@csrf_exempt
+@require_POST
+def api_refresh(request: HttpRequest) -> JsonResponse:
+    data = _json_body(request)
+    if not isinstance(data, dict):
+        return JsonResponse({"detail": "Очікується JSON"}, status=400)
+
+    try:
+        payload = decode_token(str(data.get('refresh', '')), 'refresh')
+        user = User.objects.get(pk=payload['sub'], is_active=True)
+    except jwt.ExpiredSignatureError:
+        return JsonResponse({"detail": "Refresh-токен прострочений"}, status=401)
+    except jwt.InvalidTokenError:
+        return JsonResponse({"detail": "Недійсний refresh-токен"}, status=401)
+    except (KeyError, User.DoesNotExist):
+        return JsonResponse({"detail": "Користувача не знайдено"}, status=401)
+
+    return JsonResponse(create_tokens(user))
+
+
+@jwt_required
+def api_me(request: HttpRequest) -> JsonResponse:
+    user = request.jwt_user
+    return JsonResponse({
+        "id": user.id,
+        "username": user.username,
+        "email": user.email,
+        "is_staff": user.is_staff,
+    })
+
+
+@jwt_required
+def api_admin_status(request: HttpRequest) -> JsonResponse:
+    if not request.jwt_user.is_staff:
+        return JsonResponse({"detail": "Потрібні права адміністратора"}, status=403)
+    return JsonResponse({
+        "detail": "Доступ дозволено",
+        "presentation_url": "/jwt-presentation/",
+    })

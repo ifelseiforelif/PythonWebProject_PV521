@@ -1,4 +1,6 @@
 # Змінюємо колірування текстових полів, щоб коректно зберігати кирилицю.
+import os
+
 from django.db import migrations, models
 
 
@@ -8,7 +10,7 @@ class Migration(migrations.Migration):
         ("main", "0004_questionnaireresponse"),
     ]
 
-    operations = [
+    operations = [] if os.getenv("DB_USE_SQLITE") == "1" else [
         migrations.AlterField(
             model_name="tag",
             name="name",

@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="uk">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>JWT-аутентифікація у Django</title>
+    <style>
+        :root {
+            --ink: #172033;
+            --accent: #2563eb;
+            --soft: #eef4ff;
+            --code: #111827;
+            --slide: #ffffff;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: Arial, Helvetica, sans-serif;
+            color: var(--ink);
+            background: linear-gradient(135deg, #dbeafe, #f8fafc);
+        }
+        .deck { height: 100vh; position: relative; }
+        .slide {
+            display: none;
+            width: min(1120px, calc(100vw - 80px));
+            height: calc(100vh - 100px);
+            margin: 36px auto;
+            padding: 48px 58px;
+            overflow: auto;
+            background: var(--slide);
+            border-radius: 22px;
+            box-shadow: 0 18px 50px rgba(37, 99, 235, 0.16);
+        }
+        .slide.active { display: block; }
+        h1 { margin: 0 0 22px; font-size: clamp(38px, 5vw, 64px); }
+        h2 { margin: 0 0 24px; font-size: clamp(30px, 4vw, 44px); }
+        h3 { margin: 18px 0 8px; }
+        p, li { font-size: 21px; line-height: 1.55; }
+        .subtitle { color: #64748b; font-size: 25px; }
+        .eyebrow { color: var(--accent); font-weight: 700; letter-spacing: 2px; text-transform: uppercase; }
+        .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+        .card {
+            padding: 22px;
+            border: 1px solid #dbe4f0;
+            border-radius: 14px;
+            background: var(--soft);
+        }
+        .card p, .card li { font-size: 18px; }
+        .steps { counter-reset: step; list-style: none; padding: 0; }
+        .steps li { counter-increment: step; margin: 12px 0; }
+        .steps li::before {
+            content: counter(step);
+            display: inline-grid;
+            place-items: center;
+            width: 38px;
+            height: 38px;
+            margin-right: 12px;
+            border-radius: 50%;
+            color: white;
+            background: var(--accent);
+            font-weight: bold;
+        }
+        pre {
+            margin: 12px 0;
+            padding: 18px 20px;
+            overflow: auto;
+            border-radius: 12px;
+            color: #e5e7eb;
+            background: var(--code);
+            font-size: 15px;
+            line-height: 1.45;
+        }
+        code { font-family: Consolas, monospace; }
+        .controls {
+            position: fixed;
+            left: 50%;
+            bottom: 14px;
+            z-index: 10;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            transform: translateX(-50%);
+        }
+        button {
+            border: 0;
+            border-radius: 999px;
+            padding: 10px 18px;
+            color: white;
+            background: var(--accent);
+            cursor: pointer;
+            font-size: 16px;
+        }
+        #counter {
+            min-width: 78px;
+            text-align: center;
+            color: #475569;
+            font-weight: 700;
+        }
+        .warning { border-left: 6px solid #f59e0b; background: #fffbeb; }
+        .success { border-left: 6px solid #10b981; background: #ecfdf5; }
+        @media (max-width: 760px) {
+            .slide { width: calc(100vw - 24px); height: calc(100vh - 82px); margin: 12px auto; padding: 28px 24px; }
+            .grid { grid-template-columns: 1fr; }
+            p, li { font-size: 18px; }
+        }
+    </style>
+</head>
+<body>
+<main class="deck">
+    <section class="slide active">
+        <p class="eyebrow">Практична презентація</p>
+        <h1>JWT-аутентифікація<br>у Django-проєкті</h1>
+        <p class="subtitle">Крок за кроком: встановлення, налаштування, login, refresh і захист API</p>
+    </section>
+
+    <section class="slide">
+        <h2>Що таке JWT</h2>
+        <div class="grid">
+            <div class="card">
+                <h3>Аутентифікація</h3>
+                <p>Сервер перевіряє пароль і видає підписаний токен для наступних запитів.</p>
+            </div>
+            <div class="card">
+                <h3>Формат токена</h3>
+                <p><strong>header.payload.signature</strong></p>
+                <p>Токен не містить секретного ключа й не слід зберігати в ньому пароль.</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="slide">
+        <h2>План інтеграції</h2>
+        <ol class="steps">
+            <li>Встановити DRF і Django REST Framework Simple JWT</li>
+            <li>Додати пакети до <code>INSTALLED_APPS</code></li>
+            <li>Налаштувати <code>REST_FRAMEWORK</code> і час життя токенів</li>
+            <li>Додати endpoints для login і refresh</li>
+            <li>Створити захищений endpoint</li>
+            <li>Перевірити запити в Postman або через curl</li>
+        </ol>
+    </section>
+
+    <section class="slide">
+        <h2>Крок 1. Встановлення пакетів</h2>
+        <pre><code>pip install djangorestframework
+pip install djangorestframework-simplejwt
+
+# Записати залежності у requirements.txt
+pip freeze > requirements.txt</code></pre>
+        <p>Для цього проєкту пакет Simple JWT сумісний із Django та Django REST Framework.</p>
+    </section>
+
+    <section class="slide">
+        <h2>Крок 2. Налаштування settings.py</h2>
+        <pre><code>INSTALLED_APPS = [
+    # ...
+    'rest_framework',
+]
+
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': (
+        'rest_framework_simplejwt.authentication.JWTAuthentication',
+    ),
+}</code></pre>
+        <p>За замовчуванням це включає Bearer-токен для DRF-запитів.</p>
+    </section>
+
+    <section class="slide">
+        <h2>Крок 3. Час життя токенів</h2>
+        <pre><code>from datetime import timedelta
+
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=30),
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
+    'ROTATE_REFRESH_TOKENS': True,
+    'BLACKLIST_AFTER_ROTATION': True,
+}</code></pre>
+        <div class="card warning">
+            <p><strong>Увага:</strong> для blacklist треба виконати міграції та додати <code>rest_framework_simplejwt.token_blacklist</code>.</p>
+        </div>
+    </section>
+
+    <section class="slide">
+        <h2>Крок 4. Додати URL-аутентифікації</h2>
+        <pre><code># shop/urls.py
+from django.urls import path
+from rest_framework_simplejwt.views import (
+    TokenObtainPairView,
+    TokenRefreshView,
+)
+
+urlpatterns = [
+    path('api/token/', TokenObtainPairView.as_view(),
+         name='token_obtain_pair'),
+    path('api/token/refresh/', TokenRefreshView.as_view(),
+         name='token_refresh'),
+]</code></pre>
+        <p><code>TokenObtainPairView</code> приймає <code>username</code> і <code>password</code>.</p>
+    </section>
+
+    <section class="slide">
+        <h2>Крок 5. Створити захищений API</h2>
+        <pre><code># main/views.py
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def profile(request):
+    return Response({
+        'username': request.user.username,
+        'email': request.user.email,
+    })</code></pre>
+        <pre><code># main/urls.py
+path('api/profile/', views.profile, name='api_profile'),</code></pre>
+    </section>
+
+    <section class="slide">
+        <h2>Крок 6. Отримати та оновити токени</h2>
+        <pre><code>curl -X POST http://127.0.0.1:8000/api/token/ \
+  -H "Content-Type: application/json" \
+  -d '{"username":"admin","password":"..."}'</code></pre>
+        <pre><code>curl -X POST http://127.0.0.1:8000/api/token/refresh/ \
+  -H "Content-Type: application/json" \
+  -d '{"refresh":"REFRESH_TOKEN"}'</code></pre>
+    </section>
+
+    <section class="slide">
+        <h2>Крок 7. Викликати захищений endpoint</h2>
+        <pre><code>curl http://127.0.0.1:8000/api/profile/ \
+  -H "Authorization: Bearer ACCESS_TOKEN"</code></pre>
+        <div class="grid">
+            <div class="card success">
+                <h3>200 OK</h3>
+                <p>Токен справжній, строк дії не завершився, користувача знайдено.</p>
+            </div>
+            <div class="card warning">
+                <h3>401 Unauthorized</h3>
+                <p>Токен відсутній, неправильний або прострочений.</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="slide">
+        <h2>Як зберігати токени на клієнті</h2>
+        <div class="grid">
+            <div class="card">
+                <h3>Для навчального проєкту</h3>
+                <p>Можна використовувати змінні фронтенду або <code>sessionStorage</code>.</p>
+            </div>
+            <div class="card">
+                <h3>Для production</h3>
+                <p>Краще <strong>HttpOnly Secure Cookie</strong> або перевірена BFF-схема. Не зберігайте refresh-токен у <code>localStorage</code>.</p>
+            </div>
+        </div>
+    </section>
+
+    <section class="slide">
+        <h2>Перевірка та міграція</h2>
+        <pre><code>python manage.py migrate
+python manage.py createsuperuser
+python manage.py runserver
+
+python manage.py test</code></pre>
+        <p>Перевірте login, прострочений access-токен, refresh і відповідь 401 для чужого endpoint-а.</p>
+    </section>
+
+    <section class="slide">
+        <h2>Фінальна схема</h2>
+        <pre><code>Клієнт
+  │ username + password
+  ▼
+POST /api/token/
+  │ access + refresh
+  ▼
+Authorization: Bearer access
+  ▼
+GET /api/profile/
+  │ перевірка підпису й exp
+  ▼
+Response 200 або 401</code></pre>
+        <p><strong>Головне:</strong> password не передається в кожному запиті — передається короткоживущий access-токен.</p>
+    </section>
+</main>
+
+<div class="controls">
+    <button id="prev" type="button" aria-label="Попередній слайд">← Назад</button>
+    <span id="counter">1 / 13</span>
+    <button id="next" type="button" aria-label="Наступний слайд">Далі →</button>
+</div>
+
+<script>
+    const slides = Array.from(document.querySelectorAll(".slide"));
+    const counter = document.getElementById("counter");
+    let current = 0;
+
+    function showSlide(index) {
+        current = (index + slides.length) % slides.length;
+        slides.forEach((slide, i) => slide.classList.toggle("active", i === current));
+        counter.textContent = `${current + 1} / ${slides.length}`;
+    }
+
+    document.getElementById("prev").addEventListener("click", () => showSlide(current - 1));
+    document.getElementById("next").addEventListener("click", () => showSlide(current + 1));
+    document.addEventListener("keydown", (event) => {
+        if (event.key === "ArrowRight" || event.key === "PageDown") showSlide(current + 1);
+        if (event.key === "ArrowLeft" || event.key === "PageUp") showSlide(current - 1);
+        if (event.key === "Home") showSlide(0);
+        if (event.key === "End") showSlide(slides.length - 1);
+    });
+</script>
+</body>
+</html>

@@ -1,4 +1,6 @@
-document.getElementById("createForm").addEventListener("submit", async function(e) {
+const createForm = document.getElementById("createForm");
+
+createForm?.addEventListener("submit", async function(e) {
     e.preventDefault();
     const form = e.target;
     const formData = new FormData(form);
