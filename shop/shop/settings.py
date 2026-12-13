@@ -12,6 +12,7 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 import os
 from dotenv import load_dotenv
 from pathlib import Path
+from django.core.exceptions import ImproperlyConfigured
 
 load_dotenv()
 
@@ -151,4 +152,47 @@ MAILERS = {
 }
 
 MEDIA_URL = '/media/'
-MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+MEDIA_ROOT = BASE_DIR / 'media'
+
+use_azure_storage = os.getenv('USE_AZURE_STORAGE', '0').strip()
+if use_azure_storage not in {'0', '1'}:
+    raise ImproperlyConfigured('USE_AZURE_STORAGE must be set to 0 or 1.')
+
+STORAGES = {
+    'default': {
+        'BACKEND': 'django.core.files.storage.FileSystemStorage',
+    },
+    'staticfiles': {
+        'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage',
+    },
+}
+
+if use_azure_storage == '1':
+    azure_account_name = os.getenv('AZURE_ACCOUNT_NAME', '').strip()
+    azure_account_key = os.getenv('AZURE_ACCOUNT_KEY', '').strip()
+    azure_container = os.getenv('AZURE_CONTAINER', '').strip()
+    if not azure_account_name or not azure_account_key or not azure_container:
+        raise ImproperlyConfigured(
+            'AZURE_ACCOUNT_NAME, AZURE_ACCOUNT_KEY, and AZURE_CONTAINER '
+            'are required when USE_AZURE_STORAGE=1.'
+        )
+
+    try:
+        azure_url_expiration_secs = int(os.getenv('AZURE_URL_EXPIRATION_SECS', '3600'))
+    except ValueError as exc:
+        raise ImproperlyConfigured('AZURE_URL_EXPIRATION_SECS must be an integer.') from exc
+
+    azure_options = {
+        'account_name': azure_account_name,
+        'account_key': azure_account_key,
+        'azure_container': azure_container,
+        'expiration_secs': azure_url_expiration_secs,
+    }
+    azure_custom_domain = os.getenv('AZURE_CUSTOM_DOMAIN', '').strip()
+    if azure_custom_domain:
+        azure_options['custom_domain'] = azure_custom_domain
+
+    STORAGES['default'] = {
+        'BACKEND': 'storages.backends.azure_storage.AzureStorage',
+        'OPTIONS': azure_options,
+    }

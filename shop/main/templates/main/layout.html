@@ -77,7 +77,7 @@
   <input type="search" name= "title" class="form-ghost" placeholder="Search...">
       <input type="submit" value="OK">
   </form>
-        <form id="createForm">
+        <form id="createForm" method="post" action="{% url 'create' %}" enctype="multipart/form-data">
               {% csrf_token %}
             <input type="text" name= "title" class="form-ghost" placeholder="Title">
             <input type="text" name= "description" class="form-ghost" placeholder="Description">
@@ -97,11 +97,17 @@
             <div class="col-md-4">
 
                     <section class="card" style="max-width: 320px">
+  {% if card.image_url %}
+  <img src="{{ card.image_url }}" class="card-img-top" alt="{{ card.title }}">
+  {% else %}
   <img src="{% static 'main/images/'|add:card.image %}" class="card-img-top" alt="{{ card.title }}">
+  {% endif %}
   <div class="card-body">
     <h4 class="card-title">{{ card.title }}</h4>
     <p class="card-text">{{ card.description }}</p>
+    {% if not card.database %}
     <a href="card/{{forloop.counter}}" class="btn-solid theme-primary">Details</a>
+    {% endif %}
   </div>
 </section>
 

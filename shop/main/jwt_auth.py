@@ -4,6 +4,7 @@ from functools import wraps
 import jwt
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import User
 from django.http import JsonResponse
 
 
@@ -11,7 +12,7 @@ ACCESS_TOKEN_MINUTES = 30
 REFRESH_TOKEN_DAYS = 7
 
 
-def create_tokens(user):
+def create_tokens(user: User) -> dict[str, str]:
     now = dt.datetime.now(dt.UTC)
 
     access_payload = {

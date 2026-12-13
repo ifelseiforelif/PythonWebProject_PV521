@@ -1,6 +1,132 @@
-from django.test import TestCase
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
-from .models import QuestionnaireResponse
+from django.contrib.auth.models import User
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import TestCase
+from django.test import override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from .models import Card, QuestionnaireResponse
+
+
+class AuthPageRoutingTests(TestCase):
+    def test_homepage_renders_auth_links(self):
+        response = self.client.get(reverse("home"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, reverse("register"))
+        self.assertContains(response, reverse("login"))
+
+    def test_registration_and_login_pages_are_available(self):
+        self.assertEqual(self.client.get(reverse("register")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("login")).status_code, 200)
+
+
+class CardPageTests(TestCase):
+    def test_card_without_title_uses_number_as_fallback(self):
+        response = self.client.get(reverse("card", args=[1]))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Card 1")
+
+
+class HomeCardDisplayTests(TestCase):
+    def test_home_shows_static_cards_and_local_and_cloud_uploads(self):
+        with TemporaryDirectory() as media_root:
+            local_image = Path(media_root) / "cards" / "local.png"
+            local_image.parent.mkdir()
+            local_image.write_bytes(b"local-image")
+
+            with override_settings(MEDIA_ROOT=media_root):
+                Card.objects.create(
+                    title="Local card",
+                    description="Stored on disk",
+                    image="cards/local.png",
+                    created_at=timezone.now(),
+                )
+                Card.objects.create(
+                    title="Cloud card",
+                    description="Stored in Azure",
+                    image="cards/cloud.png",
+                    created_at=timezone.now(),
+                )
+
+                with patch(
+                    "django.core.files.storage.default_storage.url",
+                    return_value="https://storage.example/cards/cloud.png",
+                ) as cloud_url:
+                    response = self.client.get(reverse("home"))
+
+            self.assertEqual(response.status_code, 200)
+            self.assertContains(response, "Local card")
+            self.assertContains(response, "Cloud card")
+            self.assertContains(response, "/media/cards/local.png")
+            self.assertContains(
+                response,
+                "https://storage.example/cards/cloud.png",
+            )
+            cloud_url.assert_called_once_with("cards/cloud.png")
+            self.assertContains(response, "/static/main/images/react.png")
+
+
+class CardUploadTests(TestCase):
+    def test_staff_upload_saves_image_to_configured_storage(self):
+        admin = User.objects.create_superuser(
+            username="card-admin",
+            email="card-admin@example.com",
+            password="test-password",
+        )
+        self.client.force_login(admin)
+
+        with TemporaryDirectory() as media_root:
+            with override_settings(
+                MEDIA_ROOT=media_root,
+                STORAGES={
+                    "default": {
+                        "BACKEND": "django.core.files.storage.FileSystemStorage",
+                    },
+                    "staticfiles": {
+                        "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+                    },
+                },
+            ):
+                response = self.client.post(
+                    reverse("create"),
+                    {
+                        "title": "Uploaded card",
+                        "description": "Image uploaded by an admin",
+                        "image": SimpleUploadedFile(
+                            "card.png",
+                            b"test-image-content",
+                            content_type="image/png",
+                        ),
+                    },
+                )
+
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("image_url", response.json())
+                card = Card.objects.get(title="Uploaded card")
+                self.assertTrue(os.path.isfile(card.image.path))
+
+    def test_upload_requires_an_image(self):
+        admin = User.objects.create_superuser(
+            username="card-admin",
+            email="card-admin@example.com",
+            password="test-password",
+        )
+        self.client.force_login(admin)
+
+        response = self.client.post(
+            reverse("create"),
+            {"title": "Uploaded card", "description": "Missing image"},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(Card.objects.count(), 0)
 
 
 # Перевіряємо збереження валідних відповідей і показ помилок для некоректних.

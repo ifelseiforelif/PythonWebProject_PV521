@@ -1,6 +1,10 @@
-import datetime as dt
 import json
+from typing import Callable, cast
 
+from django.conf import settings
+from django.core.files.storage import FileSystemStorage
+from django.templatetags.static import static
+from django.utils import timezone
 from django.http import HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.contrib import messages
@@ -19,18 +23,50 @@ from .models import Card, Tag, QuestionnaireResponse
 from .jwt_auth import create_tokens, decode_token, jwt_required
 
 
+class JWTAuthenticatedRequest(HttpRequest):
+    jwt_user: User
+
+
 # Create your views here.
 
 
 #http://127.0.0.1:8000
 def home(request: HttpRequest) -> HttpResponse:
-    #return HttpResponse("Hello World")
-    login = request.COOKIES.get('login')
-    response = render(request, 'main/index.html', {'cards':cards, 'user':login})
-    if login is None:
+    local_media = FileSystemStorage(
+        location=settings.MEDIA_ROOT,
+        base_url=settings.MEDIA_URL,
+    )
+    home_cards = [
+        {
+            **card,
+            'image_url': static(f"main/images/{card['image']}"),
+        }
+        for card in cards
+    ]
+    for card in Card.objects.all().order_by('-created_at', '-pk'):
+        image_name = card.image.name
+        image_url = (
+            local_media.url(image_name)
+            if local_media.exists(image_name)
+            else card.image.url
+        )
+        home_cards.append({
+            'title': card.title,
+            'description': card.description,
+            'image_url': image_url,
+            'database': True,
+        })
+
+    login_cookie = request.COOKIES.get('login')
+    response = render(
+        request,
+        'main/index.html',
+        {'cards': home_cards, 'user': login_cookie},
+    )
+    if login_cookie is None:
         response.set_cookie('login','admin', httponly=True, max_age=30)
     else:
-        print(login)
+        print(login_cookie)
     return response
 
 
@@ -39,12 +75,11 @@ def home(request: HttpRequest) -> HttpResponse:
 #
 
 def get_card(request: HttpRequest, id: int) -> HttpResponse:
-    if request.GET.get('title'):
-        title = request.GET.get('title')
+    title = request.GET.get('title')
     if id>0 and id<=len(cards):
         return render(request, 'main/card.html', {
             'card':cards[id-1],
-            'title':f'{title if title else "Card "+id}'
+            'title': title or f'Card {id}',
         })
     else:
         return HttpResponse("Not Found")
@@ -88,24 +123,25 @@ def questions(request: HttpRequest) -> HttpResponse:
 
 @login_required(login_url='login')
 @user_passes_test(lambda user: user.is_staff, login_url='login')
+@require_POST
 def create_card(request: HttpRequest) -> JsonResponse:
-    if request.method == 'POST':
-        title = request.POST.get('title')
-        description = request.POST.get('description')
-        image = request.FILES.get('image')
-        #TODO:image.name поміняти при збережені (add datetime, uuid)
-        #TODO:перевірити чи дійсно це малюнок за ext і розмір
-        # print(image.name, image.size)
-        # print(title,description,image)
+    title = request.POST.get('title')
+    description = request.POST.get('description')
+    image = request.FILES.get('image')
+    if not title or not description or image is None:
+        return JsonResponse(
+            {'message': 'Title, description, and image are required.'},
+            status=400,
+        )
 
-        card = Card(
-            title=title,
-            description=description,
-            image=image,
-            created_at=dt.datetime.now(),
-            )
-        card.save()
-    return JsonResponse({'message':'ok'})
+    card = Card(
+        title=title,
+        description=description,
+        image=image,
+        created_at=timezone.now(),
+    )
+    card.save()
+    return JsonResponse({'message': 'ok', 'image_url': card.image.url})
 #TODO: Створити модель User (повинна містити поле avatar)
 #Додати можливість при реєстрації користувача завантажити
 #його аватар
@@ -119,13 +155,13 @@ def test_create(_request: HttpRequest) -> HttpResponse:
         title='test card',
         description='test description',
         image='test_image.png',
-        created_at=dt.datetime.now(),
+        created_at=timezone.now(),
     )
     card.save()
     tag = Tag.objects.create(
         name='test_tag',
     )
-    card.tags.add(tag)
+    cast(Callable[[Tag], None], card.tags.add)(tag)
 
     return HttpResponse("ok")
 
@@ -252,7 +288,7 @@ def api_refresh(request: HttpRequest) -> JsonResponse:
 
 
 @jwt_required
-def api_me(request: HttpRequest) -> JsonResponse:
+def api_me(request: JWTAuthenticatedRequest) -> JsonResponse:
     user = request.jwt_user
     return JsonResponse({
         "id": user.id,
@@ -263,7 +299,7 @@ def api_me(request: HttpRequest) -> JsonResponse:
 
 
 @jwt_required
-def api_admin_status(request: HttpRequest) -> JsonResponse:
+def api_admin_status(request: JWTAuthenticatedRequest) -> JsonResponse:
     if not request.jwt_user.is_staff:
         return JsonResponse({"detail": "Потрібні права адміністратора"}, status=403)
     return JsonResponse({
